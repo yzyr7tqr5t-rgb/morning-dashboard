@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>WDC trailing stop</title>
-<meta name="claude:search" content="Interactieve simulator voor een IBKR-handelssysteem op het aandeel WDC: berekent de positiegrootte op basis van de ATR-volatiliteit en toont een ATR-trailing stop die dag na dag meeschuift op een candlestickgrafiek. Je past vermogen, risico per trade en ATR-factoren aan, kiest een scenario en speelt de dagen na instap af. Lijkt op een tradingterminal of risicocalculator, met voorbeelddata.">
+<meta name="claude:search" content="Interactieve simulator en monitor voor een IBKR-handelssysteem op het aandeel WDC: berekent de positiegrootte op basis van de ATR-volatiliteit en toont een ATR-trailing stop die dag na dag meeschuift op een candlestickgrafiek. Je past vermogen, risico per trade en ATR-factoren aan, kiest een scenario of bekijkt een open trade en speelt de dagen na instap af. Toont voorbeelddata, of echte data via een lokale server. Lijkt op een tradingterminal of risicocalculator.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700&family=Red+Hat+Text:wght@400;500;700&display=swap" rel="stylesheet">
@@ -30,6 +30,11 @@ header p{margin:10px 0 0;color:#c9d3ee;max-width:68ch}
 .fig b{display:block;font:700 clamp(24px,2.6vw,32px)/1.1 "Red Hat Display",sans-serif;font-variant-numeric:tabular-nums}
 .fig small{color:#b9c4e3;font-size:14px}
 .fig.hot b{color:#ff7fab}
+.chip.warn{background:#e0115f}
+button.ghost{min-height:36px;padding:4px 14px;background:transparent;color:#fff;border-color:#ffffff55;margin-left:4px;vertical-align:middle}
+[hidden]{display:none!important}
+.row2>[hidden]+div{grid-column:1/-1}
+.row2>[hidden]+div .orders{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
 .grid{display:grid;gap:28px}
 @media(min-width:900px){.grid{grid-template-columns:minmax(0,2fr) minmax(280px,1fr)}}
 .tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}
@@ -83,7 +88,7 @@ textarea{width:100%;min-height:150px;font:14px/1.5 ui-monospace,monospace;paddin
 <header class="band">
   <div class="in">
     <h1 id="title">WDC: positiegrootte en trailing stop</h1>
-    <p id="sub">Simulatie met voorbeelddata. Dezelfde regels als <code>ibkr/risk.py</code>: ATR(14) volgens Wilder, stop alleen omhoog. <span class="chip">Dry-run · paper 7497</span></p>
+    <p id="sub"><span id="subtext">Simulatie met voorbeelddata.</span><span class="chip" id="chip">Voorbeelddata · dry-run</span> <button type="button" id="refresh" class="ghost" hidden>Vernieuwen</button></p>
     <div class="figs" id="figs"></div>
   </div>
 </header>
@@ -93,20 +98,20 @@ textarea{width:100%;min-height:150px;font:14px/1.5 ui-monospace,monospace;paddin
     <section>
       <div class="tools" role="group" aria-label="Scenario" id="scen"></div>
       <svg id="chart" role="img" aria-label="Koersgrafiek WDC in USD met trailing stop"></svg>
-      <div class="replay">
+      <div class="replay" id="replay">
         <label for="day" style="color:var(--ink);font-size:15px;font-weight:500">Dagen na instap</label>
         <input type="range" id="day" min="0" max="60" step="1">
         <output id="dayout" for="day"></output>
       </div>
-      <p class="sample">Koersen in USD. Voorbeeldkoersen, geen echte WDC-data.</p>
+      <p class="sample" id="samplenote">Koersen in USD. Voorbeeldkoersen, geen echte WDC-data.</p>
     </section>
 
     <aside>
       <h2>Instellingen</h2>
       <form id="f">
-        <label>Vermogen (EUR)<input id="eq" type="number" min="1000" step="1000" inputmode="decimal"></label>
-        <label>Beschikbaar (EUR)<input id="cash" type="number" min="0" step="1000" inputmode="decimal"></label>
-        <label>EUR/USD<input id="fx" type="number" min="0.5" max="2" step="0.01" inputmode="decimal"></label>
+        <label id="leq">Vermogen (EUR)<input id="eq" type="number" min="1000" step="1000" inputmode="decimal"></label>
+        <label id="lcash">Beschikbaar (EUR)<input id="cash" type="number" min="0" step="1000" inputmode="decimal"></label>
+        <label id="lfx">EUR/USD<input id="fx" type="number" min="0.5" max="2" step="0.01" inputmode="decimal"></label>
         <label>Risico per trade (%)<input id="risk" type="number" min="0.1" max="5" step="0.1" inputmode="decimal"></label>
         <label>Initiële stop (× ATR)<input id="smult" type="number" min="0.5" max="6" step="0.1" inputmode="decimal"></label>
         <label>Trailing stop (× ATR)<input id="tmult" type="number" min="0.5" max="8" step="0.1" inputmode="decimal"></label>
@@ -123,13 +128,13 @@ textarea{width:100%;min-height:150px;font:14px/1.5 ui-monospace,monospace;paddin
 
 <section class="band" style="padding-top:0">
   <div class="in row2">
-    <div>
+    <div id="limbox">
       <h2 id="limh">Wat de positie begrenst</h2>
       <div class="lim" id="lim"></div>
       <p class="note">Het kleinste aantal wint. Risicobudget = vermogen × risico ÷ (factor × ATR).</p>
     </div>
     <div>
-      <h2>Orders naar IBKR</h2>
+      <h2 id="ordh">Orders naar IBKR</h2>
       <div class="orders" id="orders"></div>
     </div>
   </div>
@@ -137,8 +142,8 @@ textarea{width:100%;min-height:150px;font:14px/1.5 ui-monospace,monospace;paddin
 
 <section class="band" style="padding-top:0">
   <div class="in">
-    <h2>Logboek van de stop</h2>
-    <div class="tbl scroll">
+    <h2 id="loghead">Logboek van de stop</h2>
+    <div class="tbl scroll" id="logbox">
       <table class="stack" id="log">
         <thead><tr><th>Datum</th><th>Slot</th><th>ATR</th><th>Stop</th><th>Actie</th></tr></thead>
         <tbody></tbody>
@@ -163,23 +168,27 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const usd = new Intl.NumberFormat('nl-BE', {style:'currency', currency:'USD'});
 const usd0 = new Intl.NumberFormat('nl-BE', {style:'currency', currency:'USD', maximumFractionDigits:0});
-const eur0 = new Intl.NumberFormat('nl-BE', {style:'currency', currency:'EUR', maximumFractionDigits:0});
 const num = new Intl.NumberFormat('nl-BE');
 const n2 = new Intl.NumberFormat('nl-BE', {minimumFractionDigits:2, maximumFractionDigits:2});
 const num1 = new Intl.NumberFormat('nl-BE', {maximumFractionDigits:1, minimumFractionDigits:1});
+const money0 = cur => { try { return new Intl.NumberFormat('nl-BE', {style:'currency', currency:cur, maximumFractionDigits:0}); } catch { return usd0; } };
 const dshort = d => d.toLocaleDateString('nl-BE', {day:'numeric', month:'short'});
 const dlong = d => d.toLocaleDateString('nl-BE', {day:'numeric', month:'short', year:'numeric'});
+const pd = s => { const m = String(s).match(/^(\d{4})-?(\d{2})-?(\d{2})/); return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null; };
+const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-const DEF = {eq:80000, cash:50000, fx:1.08, risk:1, smult:2.5, tmult:3, maxpos:20, be:1.5, anchor:'high', mode:'managed', scen:'trend', day:45, csv:''};
+const DEF = {eq:80000, cash:50000, fx:1.08, risk:1, smult:2.5, tmult:3, maxpos:20, be:1.5, anchor:'high', mode:'managed', scen:'trend', day:45, csv:'', view:''};
 const FIELDS = ['eq','cash','fx','risk','smult','tmult','maxpos','be','anchor','mode'];
 let S = {...DEF};
 let custom = null;
+let L = null, Lbars = null, Lerr = '', Lbusy = false, Lfirst = true;
 
 const SCEN = {
   trend: {label:'Stijgende trend', seed:7,  post: i => 0.45},
   side:  {label:'Zijwaarts',       seed:11, post: i => 0.02},
   drop:  {label:'Stijging, dan daling', seed:5, post: i => i < 22 ? 0.75 : -1.0},
 };
+const VIEWS = {trade:'Open trade', plan:'Plan vandaag', test:'Test op echte koersen'};
 
 function rng(a){return () => {a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296;}}
 
@@ -209,11 +218,10 @@ function parseCsv(txt){
     if (p.length < 5) continue;
     const [ds, o, h, l, c] = [p[0], ...p.slice(1, 5).map(Number)];
     if (![o, h, l, c].every(Number.isFinite) || h < l) continue;
-    const m = ds.match(/^(\d{4})-?(\d{2})-?(\d{2})/) || ds.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-    let d;
-    if (m && m[1].length === 4) d = new Date(+m[1], +m[2] - 1, +m[3]);
-    else if (m) d = new Date(+m[3], +m[2] - 1, +m[1]);
-    else continue;
+    let d = pd(ds);
+    const m = !d && ds.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
+    if (m) d = new Date(+m[3], +m[2] - 1, +m[1]);
+    if (!d) continue;
     out.push({d, o, h, l, c});
   }
   return out;
@@ -241,8 +249,8 @@ function sizing(eqUsd, cashUsd, entry, atr){
   return {lim, win, shares, dist, budget, stop: Math.round((entry - dist) * 100) / 100, value: shares * entry, riskAt: shares * dist};
 }
 
-function simulate(bars, atrs, ei, entry, init, days){
-  const native = S.mode === 'native';
+function simulate(bars, atrs, ei, entry, init, days, mode){
+  const native = mode === 'native';
   const fixed = native ? S.tmult * atrs[ei] : null;
   const be = native || !(S.be > 0) ? null : S.be;
   const anchor = native ? 'high' : S.anchor;
@@ -250,6 +258,7 @@ function simulate(bars, atrs, ei, entry, init, days){
   const steps = [{i: ei, stop}], log = [];
   for (let i = ei + 1; i <= Math.min(ei + days, bars.length - 1); i++){
     const b = bars[i], a = atrs[i];
+    if (a == null) continue;
     if (b.l <= stop){
       out = true; exit = b.o < stop ? b.o : stop; exitIdx = i;
       log.push({b, a, stop, act:'hit', txt:`Stop geraakt, verkocht aan ${usd.format(exit)}`});
@@ -270,52 +279,87 @@ function simulate(bars, atrs, ei, entry, init, days){
   return {stop, out, exit, exitIdx, steps, log, ext};
 }
 
+const hasTrade = () => !!(L && L.trade && L.position && L.position.shares > 0);
+
+function context(){
+  if (L){
+    const bars = Lbars, n = bars.length;
+    if (S.view === 'trade' && hasTrade()){
+      let ei = 0;
+      bars.forEach((b, i) => { if (ymd(b.d) <= L.trade.entry_date) ei = i; });
+      const entry = L.position.avg_cost, init = L.trade.initial_stop;
+      return {kind:'trade', bars, ei, entry, init, shares: L.position.shares, post: n - 1 - ei, mode: L.trade.stop_mode};
+    }
+    if (S.view === 'test'){
+      const post = Math.min(60, n - 21);
+      return {kind:'test', bars, ei: n - 1 - post, entry: bars[n - 1 - post].c, post, mode: S.mode};
+    }
+    return {kind:'plan', bars, ei: n - 1, entry: L.last, post: 0, mode: S.mode};
+  }
+  const bars = custom || genBars(S.scen);
+  const post = Math.min(60, bars.length - 21);
+  return {kind:'sim', bars, ei: bars.length - 1 - post, entry: bars[bars.length - 1 - post].c, post, mode: S.mode};
+}
+
 let M = null;
 function compute(){
-  const bars = custom || genBars(S.scen);
+  const C = context();
+  const {bars, ei, entry, post, kind} = C;
   const atrs = atrSeries(bars);
-  const post = Math.min(60, bars.length - 21);
-  const ei = bars.length - 1 - post;
-  const entry = bars[ei].c, atr0 = atrs[ei];
+  const atr0 = atrs[ei];
   const eqUsd = S.eq * S.fx, cashUsd = S.cash * S.fx;
-  const z = sizing(eqUsd, cashUsd, entry, atr0);
-  const day = Math.min(S.day, post);
-  const sim = simulate(bars, atrs, ei, entry, z.stop, day);
+  let z;
+  if (kind === 'trade'){
+    const dist = entry - C.init;
+    z = {shares: C.shares, stop: C.init, dist, riskAt: C.shares * dist, value: C.shares * entry, lim: null};
+  } else z = sizing(eqUsd, cashUsd, entry, atr0);
+  const day = kind === 'trade' ? post : Math.min(S.day, post);
+  const sim = simulate(bars, atrs, ei, entry, z.stop, day, C.mode);
+  if (kind === 'trade') sim.stop = Math.max(sim.stop, L.trade.current_stop);
   const lastIdx = sim.exitIdx ?? Math.min(ei + day, bars.length - 1);
-  M = {bars, atrs, ei, entry, atr0, eqUsd, z, sim, day, post, lastIdx};
+  const lastPx = kind === 'trade' || kind === 'plan' ? L.last : bars[lastIdx].c;
+  M = {...C, atrs, atr0, eqUsd, z, sim, day, lastIdx, lastPx};
 }
 
 function figs(){
-  const {z, sim, entry, atr0, bars, lastIdx} = M;
-  const last = bars[lastIdx].c;
-  const px = sim.out ? sim.exit : last;
-  const pl = (px - entry) * z.shares;
-  const r = z.riskAt > 0 ? pl / z.riskAt : 0;
-  const locked = (sim.stop - entry) * z.shares;
+  const {z, sim, entry, atr0, kind, lastPx} = M;
+  const base = L ? L.account.base : 'EUR';
+  const riskBase = S.fx > 0 ? money0(base).format(z.riskAt / S.fx) : '';
   const f = [
-    {l:'Aandelen', v: num.format(z.shares), s:`instap ${usd.format(entry)}`},
-    {l:'Positiewaarde', v: usd0.format(z.value), s:`${num1.format(z.value / M.eqUsd * 100)} % van vermogen`},
-    {l:`ATR(14) bij instap`, v: usd.format(atr0), s:`${num1.format(atr0 / entry * 100)} % van de koers`},
-    {l:'Risico bij stop', v: usd0.format(z.riskAt), s:`≈ ${eur0.format(z.riskAt / S.fx)}`},
-    {l: sim.out ? 'Gesloten op' : 'Huidige stop', v: usd.format(sim.out ? sim.exit : sim.stop), s: sim.out ? 'stop geraakt' : `${locked >= 0 ? 'vastgezette winst' : 'max. verlies'} ${usd0.format(Math.abs(locked))}`, hot:1},
-    {l: sim.out ? 'Resultaat' : 'Open resultaat', v: `${pl >= 0 ? '+' : '−'}${usd0.format(Math.abs(pl))}`, s:`${r >= 0 ? '+' : '−'}${num1.format(Math.abs(r))} R`},
+    {l:'Aandelen', v: num.format(z.shares), s:`${kind === 'trade' ? 'gem. aankoop' : 'instap'} ${usd.format(entry)}`},
+    {l:'Positiewaarde', v: usd0.format(z.value), s: M.eqUsd > 0 ? `${num1.format(z.value / M.eqUsd * 100)} % van vermogen` : ''},
+    {l:`ATR(14) ${kind === 'plan' ? 'nu' : 'bij instap'}`, v: usd.format(atr0), s:`${num1.format(atr0 / entry * 100)} % van de koers`},
+    {l:'Risico bij stop', v: usd0.format(z.riskAt), s: base === 'USD' ? 'oorspronkelijk risico' : `≈ ${riskBase}`},
   ];
+  if (kind === 'plan'){
+    f.push({l:'Initiële stop', v: usd.format(z.stop), s:`${num.format(S.smult)} × ATR onder de koers`, hot:1});
+    f.push({l:'Laatste koers', v: usd.format(lastPx), s: L.time ? `opgehaald ${L.time.slice(11, 16)}` : ''});
+  } else {
+    const ibStop = kind === 'trade' && L.stop_order ? L.stop_order.stop : null;
+    const shownStop = ibStop ?? sim.stop;
+    const px = sim.out ? sim.exit : lastPx;
+    const pl = (px - entry) * z.shares, r = z.riskAt > 0 ? pl / z.riskAt : 0;
+    const locked = (shownStop - entry) * z.shares;
+    f.push({l: sim.out ? 'Gesloten op' : (ibStop ? 'Stop bij IBKR' : 'Huidige stop'), v: usd.format(sim.out ? sim.exit : shownStop),
+            s: sim.out ? 'stop geraakt' : `${locked >= 0 ? 'vastgezette winst' : 'max. verlies'} ${usd0.format(Math.abs(locked))}`, hot:1});
+    f.push({l: sim.out ? 'Resultaat' : 'Open resultaat', v: `${pl >= 0 ? '+' : '−'}${usd0.format(Math.abs(pl))}`, s:`${r >= 0 ? '+' : '−'}${num1.format(Math.abs(r))} R`});
+  }
   $('figs').innerHTML = f.map(x => `<div class="fig${x.hot ? ' hot' : ''}"><span>${esc(x.l)}</span><b>${esc(x.v)}</b><small>${esc(x.s)}</small></div>`).join('');
 }
 
-const NS = 'http://www.w3.org/2000/svg';
 function draw(){
   if (!M) return;
   const svg = $('chart'), W = svg.clientWidth, H = svg.clientHeight;
   if (!W) return;
-  const {bars, ei, entry, z, sim, lastIdx} = M;
-  const from = Math.max(0, ei - 40), to = ei + M.post;
+  const {bars, ei, entry, z, sim, lastIdx, post} = M;
+  const from = Math.max(0, ei - (post ? 40 : 90)), to = ei + post;
   const vis = bars.slice(from, to + 1);
   const padR = 96, padB = 26, padT = 10, cw = (W - padR) / vis.length;
   let lo = Math.min(...vis.map(b => b.l), z.stop), hi = Math.max(...vis.map(b => b.h), entry);
   const pad = (hi - lo) * 0.06; lo -= pad; hi += pad;
   const y = v => padT + (hi - v) / (hi - lo) * (H - padT - padB);
   const x = i => (i - from) * cw + cw / 2;
+  const lx = post ? x(ei) : 0;
   let s = '';
   const step = (hi - lo) / 5;
   for (let k = 0; k <= 5; k++){
@@ -323,46 +367,41 @@ function draw(){
     s += `<line x1="0" x2="${W - padR}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>`;
     s += `<text x="${W - padR + 8}" y="${y(v) + 4}" font-size="12" fill="var(--mut)">${esc(n2.format(v))}</text>`;
   }
-  // future region shading
   if (lastIdx < to) s += `<rect x="${x(lastIdx) + cw / 2}" y="${padT}" width="${x(to) + cw / 2 - x(lastIdx) - cw / 2}" height="${H - padT - padB}" fill="var(--panel)" opacity=".7"/>`;
   const bw = Math.max(1, cw * 0.62);
   vis.forEach((b, j) => {
     const i = from + j;
     if (i > lastIdx) return;
-    const up = b.c >= b.o, col = up ? 'var(--up)' : 'var(--down)';
+    const col = b.c >= b.o ? 'var(--up)' : 'var(--down)';
     const top = y(Math.max(b.o, b.c)), h = Math.max(1, Math.abs(y(b.o) - y(b.c)));
     s += `<line x1="${x(i)}" x2="${x(i)}" y1="${y(b.h)}" y2="${y(b.l)}" stroke="${col}"/>`;
     s += `<rect x="${x(i) - bw / 2}" y="${top}" width="${bw}" height="${h}" fill="${col}"/>`;
   });
-  // entry and initial stop
-  s += `<line x1="${x(ei)}" x2="${W - padR}" y1="${y(entry)}" y2="${y(entry)}" stroke="var(--mut)" stroke-dasharray="4 4"/>`;
-  s += `<line x1="${x(ei)}" x2="${W - padR}" y1="${y(z.stop)}" y2="${y(z.stop)}" stroke="var(--acc)" stroke-dasharray="2 5" opacity=".6"/>`;
-  s += `<circle cx="${x(ei)}" cy="${y(entry)}" r="5" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`;
-  // trailing stop step line
-  let path = '';
-  sim.steps.forEach((p, k) => {
-    const xl = x(p.i) - (k ? cw / 2 : 0), xr = x(p.i) + cw / 2;
-    path += `${k ? 'L' : 'M'}${xl},${y(p.stop)} L${xr},${y(p.stop)} `;
-  });
-  s += `<path d="${path}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>`;
-  if (sim.out){
-    s += `<circle cx="${x(sim.exitIdx)}" cy="${y(sim.exit)}" r="6" fill="var(--acc)"/>`;
+  s += `<line x1="${lx}" x2="${W - padR}" y1="${y(entry)}" y2="${y(entry)}" stroke="var(--mut)" stroke-dasharray="4 4"/>`;
+  s += `<line x1="${lx}" x2="${W - padR}" y1="${y(z.stop)}" y2="${y(z.stop)}" stroke="var(--acc)" stroke-dasharray="${post ? '2 5' : '6 4'}" opacity="${post ? .6 : 1}"/>`;
+  if (post){
+    s += `<circle cx="${x(ei)}" cy="${y(entry)}" r="5" fill="var(--bg)" stroke="var(--ink)" stroke-width="2"/>`;
+    let path = '';
+    sim.steps.forEach((p, k) => {
+      const xl = x(p.i) - (k ? cw / 2 : 0), xr = x(p.i) + cw / 2;
+      path += `${k ? 'L' : 'M'}${xl},${y(p.stop)} L${xr},${y(p.stop)} `;
+    });
+    s += `<path d="${path}" fill="none" stroke="var(--acc)" stroke-width="2.5" stroke-linejoin="round"/>`;
   }
-  // right-hand labels, nudged apart
+  if (sim.out) s += `<circle cx="${x(sim.exitIdx)}" cy="${y(sim.exit)}" r="6" fill="var(--acc)"/>`;
   const labs = [
-    {v: entry, t: `Instap`, c: 'var(--ink)'},
+    {v: entry, t: M.kind === 'plan' ? 'Koers' : 'Instap', c: 'var(--ink)'},
     {v: sim.out ? sim.exit : sim.stop, t: sim.out ? 'Exit' : 'Stop', c: 'var(--acc)'},
   ];
   if (!sim.out && sim.stop !== z.stop) labs.push({v: z.stop, t: 'Begin', c: 'var(--acc)'});
   labs.sort((a, b) => b.v - a.v);
   let prev = -1e9;
   for (const l of labs){
-    let yy = Math.max(y(l.v), prev + 16); prev = yy;
+    const yy = Math.max(y(l.v), prev + 16); prev = yy;
     s += `<rect x="${W - padR + 2}" y="${yy - 11}" width="${padR - 2}" height="18" rx="4" fill="var(--bg)"/>`;
     s += `<text x="${W - padR + 8}" y="${yy + 3}" font-size="12" font-weight="700" fill="${l.c}">${esc(l.t)} ${esc(n2.format(l.v))}</text>`;
   }
-  // dates
-  const dl = [{i: from, a: 'start'}, {i: ei, a: 'middle'}, {i: lastIdx, a: 'end'}];
+  const dl = post ? [{i: from, a: 'start'}, {i: ei, a: 'middle'}, {i: lastIdx, a: 'end'}] : [{i: from, a: 'start'}, {i: lastIdx, a: 'end'}];
   let lastX = -1e9;
   for (const d of dl){
     const xx = Math.min(Math.max(x(d.i), 0), W - padR);
@@ -374,12 +413,24 @@ function draw(){
   svg.innerHTML = s;
 }
 
-function panels(){
-  const {z, sim, entry, atr0, bars, lastIdx, day, post} = M;
-  const max = Math.max(...z.lim.map(l => l.n), 1);
-  $('lim').innerHTML = z.lim.map(l => `<div class="${l === z.win ? 'on' : ''}" style="--w:${Math.max(2, l.n / max * 100)}%"><b>${esc(l.name)}</b><b>${esc(num.format(Math.max(l.n, 0)))} st.</b><i></i><em>${esc(l.why)}${l === z.win ? ' · begrenst' : ''}</em></div>`).join('');
-
-  const native = S.mode === 'native';
+function orderList(){
+  const {z, sim, entry, atr0, bars, lastIdx, day, kind, mode} = M;
+  const native = mode === 'native';
+  if (kind === 'trade'){
+    const so = L.stop_order, o = [];
+    o.push({t:'POS', h:`${num.format(z.shares)} WDC @ ${usd.format(entry)}`, s:`sinds ${dlong(pd(L.trade.entry_date))} · initiële stop ${usd.format(L.trade.initial_stop)}`});
+    if (!so) o.push({t:'!', c:'s', h:'Geen stoporder gevonden bij IBKR', s:'Plaats meteen handmatig een stop in TWS'});
+    else o.push({t: so.type, c:'s', h: so.type === 'TRAIL' ? `TRAIL ${usd.format(so.trail_amount)} · nu ${usd.format(so.stop)}` : `STP ${num.format(so.quantity)} WDC op ${usd.format(so.stop)}`, s:`status ${so.status} · orderRef WDC-ATR-STOP`});
+    if (so && !native){
+      const gap = sim.stop - so.stop;
+      o.push(gap > 0.004
+        ? (sim.stop >= M.lastPx
+          ? {t:'!', c:'s', h:`Berekende stop ${usd.format(sim.stop)} ligt boven de koers`, s:'update weigert dit; controleer handmatig'}
+          : {t:'MOD', h:`update --live zet de stop op ${usd.format(sim.stop)}`, s:`+${usd.format(gap)} t.o.v. nu · volgens je huidige instellingen`})
+        : {t:'OK', h:'Stop bij IBKR is bijgewerkt', s:`berekend ${usd.format(sim.stop)}`});
+    }
+    return o;
+  }
   const lim = Math.ceil(entry * 1.002 * 100) / 100;
   const o = [
     {t:'BUY', h:`${num.format(z.shares)} WDC limiet ${usd.format(lim)}`, s:'LMT · DAY · orderRef WDC-ATR-ENTRY · transmit=False'},
@@ -387,27 +438,106 @@ function panels(){
       ? {t:'SELL', c:'s', h:`TRAIL ${usd.format(S.tmult * atr0)} onder hoogste koers`, s:`start ${usd.format(z.stop)} · GTC · gekoppeld aan instap`}
       : {t:'SELL', c:'s', h:`STP ${num.format(z.shares)} WDC op ${usd.format(z.stop)}`, s:'GTC · orderRef WDC-ATR-STOP · gekoppeld aan instap'},
   ];
-  if (!native && day > 0){
+  if (kind === 'plan') o.push({t:'CMD', h:'python -m ibkr.wdc_trader enter --live', s:'zo plaats je deze orders; deze pagina kan dat niet'});
+  else if (!native && day > 0){
     o.push(sim.out
       ? {t:'FILL', c:'s', h:`Stop uitgevoerd op ${usd.format(sim.exit)}`, s:`${dlong(bars[lastIdx].d)} · update wist de opgeslagen trade`}
       : {t:'MOD', h: sim.stop > z.stop ? `Stop wijzigen naar ${usd.format(sim.stop)}` : 'Stop ongewijzigd', s:`update op ${dlong(bars[lastIdx].d)} · zelfde orderId`});
   }
-  $('orders').innerHTML = o.map(x => `<div class="ord ${x.c || ''}"><span class="t">${esc(x.t)}</span><b>${esc(x.h)}</b><span>${esc(x.s)}</span></div>`).join('');
+  return o;
+}
 
+function panels(){
+  const {z, sim, atr0, bars, lastIdx, day, post, kind, mode} = M;
+  $('limbox').hidden = kind === 'trade';
+  if (z.lim){
+    const max = Math.max(...z.lim.map(l => l.n), 1);
+    $('lim').innerHTML = z.lim.map(l => `<div class="${l === z.win ? 'on' : ''}" style="--w:${Math.max(2, l.n / max * 100)}%"><b>${esc(l.name)}</b><b>${esc(num.format(Math.max(l.n, 0)))} st.</b><i></i><em>${esc(l.why)}${l === z.win ? ' · begrenst' : ''}</em></div>`).join('');
+  }
+  $('ordh').textContent = kind === 'trade' ? 'Bij IBKR' : 'Orders naar IBKR';
+  $('orders').innerHTML = orderList().map(x => `<div class="ord ${x.c || ''}"><span class="t">${esc(x.t)}</span><b>${esc(x.h)}</b><span>${esc(x.s)}</span></div>`).join('');
+
+  $('loghead').hidden = $('logbox').hidden = kind === 'plan';
   $('log').tBodies[0].innerHTML = sim.log.length
     ? sim.log.slice().reverse().map(r => `<tr class="${r.act}"><td>${esc(dlong(r.b.d))}</td><td>${esc(usd.format(r.b.c))}</td><td>${esc(usd.format(r.a))}</td><td>${esc(usd.format(r.stop))}</td><td>${esc(r.txt)}</td></tr>`).join('')
-    : `<tr><td colspan="5">Schuif de dagen na instap naar rechts om het logboek te vullen.</td></tr>`;
+    : `<tr><td colspan="5">${kind === 'trade' ? 'Nog geen afgesloten dag sinds de instap.' : 'Schuif de dagen na instap naar rechts om het logboek te vullen.'}</td></tr>`;
 
+  const slider = kind === 'sim' || kind === 'test';
+  $('replay').hidden = !slider;
   $('day').max = post;
   $('dayout').textContent = `Dag ${day} van ${post} · ${dshort(bars[lastIdx].d)}${sim.out ? ' · positie gesloten' : ''}`;
-  $('scen').innerHTML = Object.entries(SCEN).map(([k, v]) => `<button type="button" data-s="${k}" aria-pressed="${!custom && S.scen === k}">${esc(v.label)}</button>`).join('')
-    + (custom ? `<button type="button" aria-pressed="true" disabled>Eigen data</button>` : '');
-  $('modenote').textContent = native
+
+  if (L){
+    $('scen').innerHTML = Object.entries(VIEWS).filter(([k]) => k !== 'trade' || hasTrade())
+      .map(([k, v]) => `<button type="button" data-v="${k}" aria-pressed="${kind === k}">${esc(v)}</button>`).join('');
+  } else {
+    $('scen').innerHTML = Object.entries(SCEN).map(([k, v]) => `<button type="button" data-s="${k}" aria-pressed="${!custom && S.scen === k}">${esc(v.label)}</button>`).join('')
+      + (custom ? `<button type="button" aria-pressed="true" disabled>Eigen data</button>` : '');
+  }
+  $('samplenote').textContent = L
+    ? `Dagkoersen in USD uit IBKR, laatste dag ${dlong(bars[bars.length - 1].d)}.${kind === 'test' ? ' Test: wat als je 60 dagen geleden was ingestapt.' : ''}`
+    : 'Koersen in USD. Voorbeeldkoersen, geen echte WDC-data.';
+  $('modenote').textContent = mode === 'native'
     ? `Native: IBKR beheert een TRAIL-order met een vaste afstand van ${usd.format(S.tmult * atr0)} (${num.format(S.tmult)} × ATR bij instap). Geen break-even-regel, het script hoeft niet te draaien.`
     : `Managed: een STP-order bij IBKR die het script na elk slot opschuift naar ${S.anchor === 'high' ? 'hoogste high' : 'slotkoers'} − ${num.format(S.tmult)} × ATR${S.be > 0 ? `, met break-even vanaf +${num.format(S.be)} R` : ''}.`;
 }
 
-function render(){ compute(); figs(); panels(); draw(); }
+function status(){
+  const base = L ? L.account.base : 'EUR';
+  $('leq').firstChild.textContent = `Vermogen (${base})`;
+  $('lcash').firstChild.textContent = `Beschikbaar (${base})`;
+  $('lfx').firstChild.textContent = `${base}/USD`;
+  $('fx').disabled = !!(L && base === 'USD');
+  let t, chip;
+  if (L){
+    chip = `Live IBKR · ${L.paper ? 'paper' : 'LIVE'} ${L.port}`;
+    t = `Echte data via de lokale server, bijgewerkt om ${L.time.slice(11, 16)}. Vermogen en wisselkoers komen uit je rekening (${L.account.fx_source}). Alleen lezen: orders gaan via ibkr.wdc_trader.`;
+    if (Lerr) t += ` Laatste vernieuwing mislukt: ${Lerr}`;
+  } else if (Lerr){
+    chip = 'Geen IBKR-verbinding';
+    t = `De lokale server antwoordt, maar IBKR niet: ${Lerr}. Je ziet voorbeelddata.`;
+  } else {
+    chip = 'Voorbeelddata · dry-run';
+    t = 'Simulatie met voorbeelddata. Start python -m ibkr.server op je computer voor echte IBKR-data. Regels zoals ibkr/risk.py: ATR(14) volgens Wilder, stop alleen omhoog.';
+  }
+  $('subtext').textContent = t + ' ';
+  $('chip').textContent = chip;
+  $('chip').classList.toggle('warn', !!(L && !L.paper) || (!L && !!Lerr));
+  $('refresh').hidden = !(L || Lerr);
+  $('refresh').disabled = Lbusy;
+  $('refresh').textContent = Lbusy ? 'Bezig…' : 'Vernieuwen';
+}
+
+function render(){ status(); compute(); figs(); panels(); draw(); }
+
+async function loadLive(){
+  if (!/^https?:$/.test(location.protocol) || Lbusy) return;
+  Lbusy = true; status();
+  try {
+    const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 45000);
+    const r = await fetch('api/snapshot', {cache:'no-store', signal: ctl.signal});
+    clearTimeout(tm);
+    if (!(r.headers.get('content-type') || '').includes('json')) throw 'skip';
+    const j = await r.json();
+    if (j.error) { Lerr = j.error; return; }
+    if (j.source !== 'ibkr' || !Array.isArray(j.bars) || j.bars.length < 40) throw 'skip';
+    const bars = j.bars.map(b => ({d: pd(b.d), o: +b.o, h: +b.h, l: +b.l, c: +b.c})).filter(b => b.d && Number.isFinite(b.c));
+    L = j; Lbars = bars; Lerr = '';
+    S.eq = Math.round(j.account.net_liquidation); S.cash = Math.round(j.account.available);
+    if (j.account.fx > 0) S.fx = Math.round(j.account.fx * 10000) / 10000;
+    if (Lfirst){
+      Object.assign(S, j.config);
+      S.view = hasTrade() ? 'trade' : 'plan';
+      Lfirst = false;
+    }
+    if (S.view === 'trade' && !hasTrade()) S.view = 'plan';
+    syncInputs();
+  } catch (e) {
+    if (e !== 'skip' && L) Lerr = 'server niet bereikbaar';
+  } finally {
+    Lbusy = false; render();
+  }
+}
 
 function syncInputs(){
   for (const k of FIELDS) $(k).value = S[k];
@@ -451,16 +581,24 @@ function start(saved){
   $('f').addEventListener('submit', e => e.preventDefault());
   $('day').addEventListener('input', e => { S.day = +e.target.value; render(); });
   $('scen').addEventListener('click', e => {
+    const v = e.target.closest('button[data-v]');
+    if (v){ S.view = v.dataset.v; if (S.view === 'test') S.day = 60; syncInputs(); render(); return; }
     const b = e.target.closest('button[data-s]');
     if (!b) return;
     S.scen = b.dataset.s; custom = null; S.csv = ''; $('csv').value = ''; $('csvmsg').textContent = '';
     render();
   });
-  $('reset').addEventListener('click', () => { const {scen, day, csv} = S; S = {...DEF, scen, day, csv}; syncInputs(); render(); });
+  $('reset').addEventListener('click', () => {
+    const keep = {scen: S.scen, day: S.day, csv: S.csv, view: S.view};
+    S = {...DEF, ...(L ? L.config : {}), ...keep};
+    if (L){ S.eq = Math.round(L.account.net_liquidation); S.cash = Math.round(L.account.available); if (L.account.fx > 0) S.fx = L.account.fx; }
+    syncInputs(); render();
+  });
+  $('refresh').addEventListener('click', loadLive);
   $('usecsv').addEventListener('click', () => { S.csv = $('csv').value; if (useCsv(false)) { S.day = 60; $('day').value = 60; } else S.csv = ''; render(); });
   $('clearcsv').addEventListener('click', () => { S.csv = ''; custom = null; $('csv').value = ''; $('csvmsg').textContent = ''; render(); });
   window.addEventListener('keydown', e => {
-    if (e.target.closest('input,select,textarea')) return;
+    if (e.target.closest('input,select,textarea') || $('replay').hidden) return;
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft'){
       S.day = Math.min(Math.max(S.day + (e.key === 'ArrowRight' ? 1 : -1), 0), M.post);
       $('day').value = S.day; render();
@@ -469,6 +607,8 @@ function start(saved){
 
   const ro = new ResizeObserver(draw); ro.observe($('chart'));
   window.claude?.hot?.snapshot?.(() => S);
+  loadLive();
+  setInterval(() => { if (L && !document.hidden) loadLive(); }, 60000);
 }
 
 window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});

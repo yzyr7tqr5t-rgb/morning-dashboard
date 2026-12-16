@@ -1,7 +1,9 @@
 # IBKR: WDC met ATR-positiegrootte en trailing stop
 
 - `risk.py`: pure logica (ATR volgens Wilder, positiegrootte, ATR-trailing stop). Heeft geen IBKR nodig.
-- `wdc_trader.py`: koppeling met TWS/IB Gateway via `ib_async`.
+- `wdc_trader.py`: koppeling met TWS/IB Gateway via `ib_async` (orders plaatsen en stop opschuiven).
+- `server.py`: lokale webserver die de UI met echte IBKR-data voedt, **alleen lezen**.
+- `ui/index.html`: de interface. Zonder server toont ze voorbeelddata.
 
 ## Installatie
 ```bash
@@ -35,3 +37,18 @@ Voorbeeld van een cron-regel (de Amerikaanse markt sluit om 22:00 Belgische tijd
 
 Aantal aandelen = ⌊vermogen × risk_pct / (2,5 × ATR)⌋, begrensd door de maximale positie en de beschikbare middelen.
 Een rekening in EUR wordt met de EUR.USD-koers omgerekend naar USD (of geef een vaste koers mee met `--fx 1.05`).
+
+## UI met echte data
+Start TWS of IB Gateway en daarna:
+```bash
+python -m ibkr.server                  # TWS paper (7497)
+python -m ibkr.server --ib-port 4002   # IB Gateway paper
+```
+Open daarna http://127.0.0.1:8765 in je browser. De pagina ververst elke minuut, of met de knop *Vernieuwen*.
+
+- **Open trade**: je WDC-positie, de stoporder bij IBKR en of `update --live` de stop zou verhogen.
+- **Plan vandaag**: wat `enter` nu zou kopen, met de stop en het risico.
+- **Test op echte koersen**: instap 60 dagen geleden, dag per dag afgespeeld.
+
+De server verbindt read-only (clientId 18) en luistert alleen op 127.0.0.1. Orders gaan altijd via `ibkr.wdc_trader`.
+De pagina op claude.ai kan je computer niet bereiken en toont daarom altijd voorbeelddata.

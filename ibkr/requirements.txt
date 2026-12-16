@@ -1,2 +1,6 @@
-ib_async>=1.0
+ib_async>=2.0
+fastapi>=0.110
+uvicorn>=0.29
+# alleen voor de tests
 pytest>=8
+httpx>=0.27
